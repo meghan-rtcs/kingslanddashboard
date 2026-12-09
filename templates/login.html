@@ -40,7 +40,8 @@
       font-size: 13px; font-weight: 600; color: #334155;
       margin-bottom: 6px;
     }
-    input[type="password"] {
+    input[type="password"],
+    input[type="text"] {
       width: 100%;
       padding: 12px 14px;
       border: 1px solid #cbd5e1;
@@ -49,10 +50,12 @@
       outline: none;
       transition: border-color .15s, box-shadow .15s;
     }
-    input[type="password"]:focus {
+    input[type="password"]:focus,
+    input[type="text"]:focus {
       border-color: #2563eb;
       box-shadow: 0 0 0 3px rgba(37,99,235,.15);
     }
+    #u { margin-bottom: 14px; }
     button {
       width: 100%;
       margin-top: 18px;
@@ -86,6 +89,10 @@
     <div class="sub">Enter the password to continue</div>
     {% if error %}<div class="error">{{ error }}</div>{% endif %}
     <form method="POST" action="/login">
+      {% if staff_login %}
+      <label for="u">Username</label>
+      <input type="text" id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false">
+      {% endif %}
       <label for="password">Password</label>
       <input type="password" id="password" name="password" autofocus autocomplete="current-password" required>
       <button type="submit">Sign In</button>

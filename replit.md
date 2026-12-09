@@ -10,6 +10,8 @@ Flask web app that pulls live data from the AppFolio API and renders a 4-tab KPI
 
 ## Key Files
 - `app.py` — Flask app, AppFolio API client, KPI compute functions, /sync /filter /sync-status /log-reviews routes
+- `rtcs_staff.py` — optional RTCS staff sign-in (`rtcs` + `RTCS_STAFF_PASSWORD`). An empty env var disables it.
+- `scripts/rtcs_staff_test.py` — staff sign-in checks
 - `templates/dashboard.html` — Single-page dashboard with all 3 tabs and modal infrastructure
 - `static/style.css` — All styles
 - `static/logo.png` — Kingsland logo
@@ -44,6 +46,7 @@ Click any card with the orange hover hint to see the underlying list. Modal type
 - AppFolio credentials are sent via `requests.post(url, auth=(cid, secret))` — never embedded in URLs
 - `scrub_creds()` redacts any `https://user:pass@host` patterns from error messages before they're persisted to `data/sync_log.json` or returned in API responses
 - Required secrets: `APPFOLIO_CLIENT_ID`, `APPFOLIO_CLIENT_SECRET`, optional `APPFOLIO_DATABASE` (default `neighborhoodent`)
+- Sign-in secrets: `DASHBOARD_PASSWORD` and `SESSION_SECRET` are required. `RTCS_STAFF_PASSWORD` is optional; username `rtcs` opens a full session, and an empty value leaves the page password-only.
 - Marketing secret: `RENTENGINE_API_TOKEN` (Bearer token for the RentEngine API; sent via `Authorization: Bearer …`, never in URLs)
 
 ## Custom Jinja2 Filters

@@ -14,6 +14,7 @@ load_dotenv(override=True)
 import requests
 from flask import Flask, render_template, request, jsonify, Response, session, redirect, url_for
 from apscheduler.schedulers.background import BackgroundScheduler
+from rtcs_staff import authenticate_staff, is_staff_session, staff_login_enabled
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__,
@@ -25,9 +26,15 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # ─── Password Protection (session login page) ────────────────────────────────
-# The whole dashboard is gated behind a single shared password stored in the
-# DASHBOARD_PASSWORD secret. Visitors see a landing page asking for the
-# password only; a signed session cookie keeps them logged in afterwards.
+# The client password lives in DASHBOARD_PASSWORD — no username. A successful
+# login sets the existing signed session cookie (SESSION_SECRET). Until
+# DASHBOARD_PASSWORD is set the app refuses every request rather than serving
+# unprotected.
+#
+# Optional staff sign-in (rtcs_staff.py): username "rtcs" plus
+# RTCS_STAFF_PASSWORD. Unset or empty disables it and leaves this gate as it
+# was. The staff token is stored on the same session cookie, separate from
+# the client flag, so existing client sessions stay valid.
 DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "")
 app.secret_key = os.environ.get("SESSION_SECRET", "")
 if not app.secret_key:
@@ -35,6 +42,20 @@ if not app.secret_key:
 
 # Data/AJAX endpoints that should get a JSON 401 rather than an HTML redirect.
 _JSON_PATHS = ("/sync", "/filter", "/sync-status", "/marketing", "/log-reviews")
+
+
+def _is_staff_request():
+    return is_staff_session(session.get("staff"), app.secret_key)
+
+
+def _is_signed_in():
+    # Staff token first, and on its own. A staff session is not a client
+    # session. When staff login is off the token stops matching, and client
+    # sessions (authenticated, no staff token) keep working.
+    if session.get("staff"):
+        return _is_staff_request()
+    return bool(session.get("authenticated"))
+
 
 @app.before_request
 def require_password():
@@ -45,7 +66,7 @@ def require_password():
         return None  # unknown route — let Flask return its normal 404
     if request.endpoint in ("login", "static"):
         return None
-    if session.get("authenticated"):
+    if _is_signed_in():
         return None
     if request.method != "GET" or request.path.startswith(_JSON_PATHS) \
        or request.headers.get("X-Requested-With") == "XMLHttpRequest":
@@ -55,16 +76,39 @@ def require_password():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     error = None
+    status = 200
     if request.method == "POST":
         pw = request.form.get("password", "")
-        if DASHBOARD_PASSWORD and hmac.compare_digest(pw, DASHBOARD_PASSWORD):
+        username = request.form.get("username")
+        # Staff username is checked only when RTCS_STAFF_PASSWORD is set.
+        # Otherwise the username is ignored and the password check below is
+        # the whole login.
+        staff_result = authenticate_staff(
+            username, pw, app.secret_key, request.remote_addr or ""
+        )
+        if staff_result["status"] == "limited":
+            error = "Too many attempts. Try again later."
+            status = 429
+        elif staff_result["status"] == "ok":
+            session["staff"] = staff_result["token"]
+            session.pop("authenticated", None)
+            session.permanent = True
+            return redirect(url_for("dashboard"))
+        elif staff_result["status"] == "reject":
+            error = "Incorrect password. Please try again."
+            status = 401
+        elif DASHBOARD_PASSWORD and hmac.compare_digest(pw, DASHBOARD_PASSWORD):
+            session.pop("staff", None)
             session["authenticated"] = True
             session.permanent = True
             return redirect(url_for("dashboard"))
-        error = "Incorrect password. Please try again."
-    if session.get("authenticated"):
+        else:
+            error = "Incorrect password. Please try again."
+    if _is_signed_in():
         return redirect("/")
-    return render_template("login.html", error=error)
+    return render_template(
+        "login.html", error=error, staff_login=staff_login_enabled()
+    ), status
 
 @app.route("/logout", methods=["POST", "GET"])
 def logout():
@@ -1343,12 +1387,15 @@ def dashboard():
             raw = load_json(RAW_FILE, None)
             if raw:
                 cache = build_cache(raw, selected_range)
+    # staff is set only for a staff session, so a browser-side lock can skip
+    # its prompt. A client session gets no flag.
     return render_template("dashboard.html",
         cache=cache, chart_data=chart_data, reviews_data=reviews_data,
         has_creds=bool(cid), selected_range=selected_range, active_tab=active_tab,
         custom_from=custom_from, custom_to=custom_to,
         range_labels=RANGE_LABELS, property_groups=pm_group_label_list(),
         team_members=REVIEW_TEAM_MEMBERS, sync_in_progress=sync_in_progress,
+        staff=_is_staff_request(),
     )
 
 VALID_RANGE_KEYS = set(["today","last_7_days","last_30_days","last_90_days",
